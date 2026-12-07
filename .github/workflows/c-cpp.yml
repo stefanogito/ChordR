@@ -1,0 +1,45 @@
+name: Build ChordPop
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - name: Run chord engine tests
+        working-directory: build
+        run: ctest -C Release --output-on-failure
+
+      - name: Collect plugins
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp -R build/ChordPop_artefacts/Release/VST3/*.vst3 dist/
+          if [ -d build/ChordPop_artefacts/Release/AU ]; then cp -R build/ChordPop_artefacts/Release/AU/*.component dist/; fi
+          if [ -d build/ChordPopMidiFX_artefacts/Release/AU ]; then cp -R build/ChordPopMidiFX_artefacts/Release/AU/*.component dist/; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChordPop-${{ matrix.name }}
+          path: dist
