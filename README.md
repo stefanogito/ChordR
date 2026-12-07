@@ -1,0 +1,2 @@
+# ChordR
+Chord VST Plugin
