@@ -85,7 +85,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChordPopProcessor::createLay
                                                    presetNames(), 0));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "key", 1 }, "Key", keyNames(), 9));
     l.add (std::make_unique<AudioParameterInt>    (ParameterID { "octave", 1 }, "Octave", -2, 2, 0));
-    l.add (std::make_unique<AudioParameterInt>    (ParameterID { "inversion", 1 }, "Inversion", 0, 3, 0));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "inversion", 2 }, "Voicing",
+                                                   StringArray { "Root", "1st Inv", "2nd Inv", "3rd Inv", "Smooth" }, 4));
     l.add (std::make_unique<AudioParameterChoice> (ParameterID { "spread", 1 }, "Spread",
                                                    StringArray { "Close", "Open", "Wide" }, 0));
     l.add (std::make_unique<AudioParameterFloat>  (ParameterID { "strum", 1 }, "Strum",
@@ -94,6 +95,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChordPopProcessor::createLay
     l.add (std::make_unique<AudioParameterFloat>  (ParameterID { "humanize", 1 }, "Humanize",
                                                    NormalisableRange<float> (0.0f, 1.0f), 0.2f));
     l.add (std::make_unique<AudioParameterBool>   (ParameterID { "bass", 1 }, "Bass Note", true));
+
+    StringArray grooveNames;
+    for (const auto& g : ChordEngine::grooves()) grooveNames.add (g.name);
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "groove", 1 }, "Groove", grooveNames, 0));
+
+    // Progression generator ("Roll") settings
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "genMood", 1 }, "Roll Mood",
+                                                   StringArray { "Moody", "Uplifting", "Deep", "Surprise" }, 0));
+    l.add (std::make_unique<AudioParameterChoice> (ParameterID { "genSpice", 1 }, "Roll Spice",
+                                                   StringArray { "Plain", "Warm", "Lush" }, 1));
+    l.add (std::make_unique<AudioParameterBool>   (ParameterID { "genKeyLock", 1 }, "Roll Key Lock", false));
     return l;
 }
 
@@ -109,7 +121,10 @@ ChordEngine::Settings ChordPopProcessor::currentSettings() const
     s.octave    = (int) get ("octave");
     s.strumMs   = get ("strum");
     s.humanize  = get ("humanize");
-    s.voicing.inversion = (int) get ("inversion");
+    const int inv = (int) get ("inversion");
+    s.smooth            = inv >= 4;
+    s.voicing.inversion = juce::jmin (inv, 3);
+    s.groove            = (int) get ("groove");
     s.voicing.spread    = (int) get ("spread");
     s.voicing.bass      = get ("bass") > 0.5f;
 
@@ -152,10 +167,20 @@ void ChordPopProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         engine.reset();
     }
 
+    auto settings = currentSettings();
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+        {
+            if (auto bpm = pos->getBpm()) settings.bpm = *bpm;
+            const auto ppq = pos->getPpqPosition();
+            settings.hostPlaying = pos->getIsPlaying() && ppq.hasValue();
+            if (ppq.hasValue()) settings.ppq = *ppq;
+        }
+
     const int  preview    = previewRequest.exchange (-1);
     const bool previewOff = previewOffRequest.exchange (false);
 
-    engine.process (midi, out, buffer.getNumSamples(), currentSettings(), preview, previewOff);
+    engine.process (midi, out, buffer.getNumSamples(), settings, preview, previewOff);
     midi.swapWith (out);
 }
 

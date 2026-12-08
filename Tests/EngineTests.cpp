@@ -78,6 +78,7 @@ int main()
 
     ChordEngine::Settings s;
     s.humanize = 0.0f;
+    s.smooth = false;   // spelling tests use root position
 
     // --- Chord mode ---
     {
@@ -125,11 +126,90 @@ int main()
         CHECK (e.uiNotesLo.load() == 0 && e.uiNotesHi.load() == 0, "nothing left hanging");
     }
 
+    // --- Smooth voice leading ---
+    {
+        auto moveBetween = [] (const std::vector<int>& a, const std::vector<int>& b) { return voiceDistance (a, b); };
+        Voicing rootPos;
+        // Deep House in A: Am9 -> Dm9 -> Fmaj7 -> Em7
+        const int roots[] = { 57, 62, 65, 64 }; const int types[] = { Min9, Min9, Maj7, Min7 };
+        int smoothTotal = 0, rootTotal = 0;
+        std::vector<int> prevS, prevR;
+        for (int i = 0; i < 4; ++i)
+        {
+            auto sm = buildSmoothChord (roots[i], types[i], Close, false, prevS);
+            auto rp = buildChord (roots[i], types[i], rootPos);
+            // same pitch classes, just re-voiced
+            std::set<int> a, b; for (int n : sm) a.insert (n % 12); for (int n : rp) b.insert (n % 12);
+            if (a != b) { CHECK (false, "smooth voicing changed the chord"); return 1; }
+            if (i > 0) { smoothTotal += moveBetween (sm, prevS); rootTotal += moveBetween (rp, prevR); }
+            prevS = sm; prevR = rp;
+        }
+        CHECK (smoothTotal < rootTotal, "smooth voicing moves less (" + std::to_string (smoothTotal) + " vs " + std::to_string (rootTotal) + ")");
+        auto withBass = buildSmoothChord (57, Min9, Close, true, {});
+        CHECK (withBass.front() % 12 == 9 && withBass.front() < withBass[1], "bass note is the root, below the chord");
+    }
+
+    // --- Groove: tempo-synced stabs ---
+    {
+        ChordEngine e; e.prepare (48000);
+        ChordEngine::Settings gs; gs.mode = ChordEngine::ChordMode; gs.chordType = Min; gs.smooth = false;
+        gs.voicing = {}; gs.groove = 1; /* Offbeat */ gs.bpm = 120; gs.hostPlaying = true; gs.ppq = 0.0;
+        // 120 bpm: a 16th = 6000 samples, one bar = 96000 samples
+        juce::MidiBuffer ib, ob;
+        ib.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), 0);
+        std::vector<Ev> evs;
+        for (int b = 0; b < 96000 / 1000; ++b)
+        {
+            gs.ppq = (double) (b * 1000) / 24000.0;
+            juce::MidiBuffer o; e.process (b == 0 ? ib : juce::MidiBuffer(), o, 1000, gs, -1, false);
+            for (const auto m : o)
+                if (m.getMessage().isNoteOnOrOff())
+                    evs.push_back ({ b * 1000 + m.samplePosition, m.getMessage().isNoteOn(), m.getMessage().getNoteNumber() });
+        }
+        int hits = 0; std::vector<int> hitTimes;
+        for (auto& ev : evs) if (ev.on && ev.note == 57) { ++hits; hitTimes.push_back (ev.pos); }
+        CHECK (hits == 4, "Offbeat groove: 4 stabs per bar (got " + std::to_string (hits) + ")");
+        CHECK (hitTimes.size() == 4 && hitTimes[0] == 12000 && hitTimes[1] == 36000, "stabs land on the off-beats");
+        int ons = 0, offs = 0; for (auto& ev : evs) (ev.on ? ons : offs)++;
+        CHECK (ons == offs, "every stab is closed again");
+    }
+
+    // --- Generator ---
+    {
+        std::mt19937 rng (7);
+        bool allOk = true; int minorCount = 0, startsOk = 0; const int N = 2000;
+        for (int i = 0; i < N; ++i)
+        {
+            const int mood = i % 4, spice = (i / 4) % 3;
+            auto g = generateProgression (mood, spice, rng);
+            if (g.steps.empty() || (int) g.steps.size() > maxSteps) allOk = false;
+            for (auto& st : g.steps)
+                if (! chordFits (g.minor, st.offset, st.type)) allOk = false;     // every chord stays in key
+            if (mood == Moody || mood == Deep) { if (! g.minor) allOk = false; else ++minorCount; }
+            if (mood == Uplifting && g.minor) allOk = false;
+            const int first = g.steps.front().offset;
+            if (first == 0 || first == (g.minor ? 8 : 9)) ++startsOk;              // tonic or sixth
+            const auto& keys = recommendedKeys (g.minor);
+            if (std::find (keys.begin(), keys.end(), g.suggestedKey) == keys.end()) allOk = false;
+            for (size_t k = 1; k < g.steps.size() && g.steps.size() == 8; ++k)
+                if (k == 7 && g.steps[k].offset == g.steps[k - 1].offset) allOk = false;   // turnaround must move
+            if (spice == Plain)
+                for (auto& st : g.steps) if (st.type == Min9 || st.type == Maj9 || st.type == Min11) allOk = false;
+        }
+        CHECK (allOk, "generator: diatonic chords, right mood/key/spice, <= 8 steps (2000 rolls)");
+        CHECK (startsOk == N, "generator: every progression starts on the tonic or the sixth");
+        auto g = generateProgression (Moody, Lush, rng);
+        std::cout << "      example roll: " << g.recipe << " in " << noteName (g.suggestedKey) << "\n";
+        CHECK (romanNumeral (8, Maj7, true) == "VI" && romanNumeral (0, Min9, true) == "i" && romanNumeral (7, Dom7, false) == "V"
+               && romanNumeral (0, Sus2, true) == "isus" && romanNumeral (10, Sus4, true) == "VIIsus",
+               "roman numerals");
+    }
+
     // --- Custom progression ---
     {
         ChordEngine e; e.prepare (48000);
         ChordEngine::Settings cs;
-        cs.mode = ChordEngine::KeysMode; cs.key = 0; cs.preset = ChordEngine::customPresetIndex();
+        cs.mode = ChordEngine::KeysMode; cs.key = 0; cs.smooth = false; cs.preset = ChordEngine::customPresetIndex();
         cs.custom[0] = { 0, Maj7 }; cs.custom[1] = { 5, Sus2 }; cs.customCount = 2;
         auto ev = run (e, cs, { { 0, juce::MidiMessage::noteOn (1, 62, (juce::uint8) 100) } }, 128);
         CHECK ((ons (ev) == std::vector<int> { 53, 55, 60 }), "Custom: key D -> Fsus2 (slot 2)");
@@ -146,7 +226,7 @@ int main()
     // --- Chord preview (Chord Lab / pads) ---
     {
         ChordEngine e; e.prepare (48000);
-        ChordEngine::Settings ps; ps.key = 9; ps.voicing = {};
+        ChordEngine::Settings ps; ps.key = 9; ps.voicing = {}; ps.smooth = false;
         juce::MidiBuffer ib, ob;
         e.process (ib, ob, 128, ps, ChordEngine::encodePreview (-4, Min7, -1), false); // F relative to A = -4
         std::vector<int> n; for (const auto m : ob) if (m.getMessage().isNoteOn()) n.push_back (m.getMessage().getNoteNumber());
@@ -167,6 +247,8 @@ int main()
             fs.preset = rnd.nextInt ((int) progressions().size()); fs.key = rnd.nextInt (12);
             fs.octave = rnd.nextInt (5) - 2; fs.strumMs = rnd.nextBool() ? 0.0f : (float) rnd.nextInt (150);
             fs.humanize = rnd.nextFloat();
+            fs.smooth = rnd.nextBool(); fs.groove = rnd.nextInt ((int) ChordEngine::grooves().size());
+            fs.bpm = 80 + rnd.nextInt (100); fs.hostPlaying = rnd.nextBool(); fs.ppq = rnd.nextFloat() * 8.0;
             fs.voicing.inversion = rnd.nextInt (4); fs.voicing.spread = rnd.nextInt (3); fs.voicing.bass = rnd.nextBool();
 
             std::map<int, int> sounding; // note -> count of on minus off

@@ -109,6 +109,11 @@ private:
     juce::TextButton modeButtons[3];
     juce::OwnedArray<juce::TextButton> typeButtons;
     juce::TextButton prevPreset { "<" }, nextPreset { ">" }, actionButton;
+    juce::TextButton moodButton, spiceButton, keyLockButton, rollButton { "ROLL" };
+    juce::String lastRecipe;
+    std::mt19937 rollRng { (unsigned) juce::Time::currentTimeMillis() };
+    void roll();
+    void cycleChoice (const juce::String& id, int count);
     Tile pads[chords::maxSteps];
 
     // Chord Lab
@@ -117,8 +122,8 @@ private:
     juce::OwnedArray<Tile> labTypeChips;
     int labRoot = 9, labType = chords::Min9;   // absolute root pitch class
 
-    juce::Slider keyKnob, octaveKnob, invKnob, spreadKnob, strumKnob, humanKnob;
-    juce::Label  keyLbl, octaveLbl, invLbl, spreadLbl, strumLbl, humanLbl;
+    juce::Slider keyKnob, octaveKnob, invKnob, spreadKnob, strumKnob, humanKnob, grooveKnob;
+    juce::Label  keyLbl, octaveLbl, invLbl, spreadLbl, strumLbl, humanLbl, grooveLbl;
     juce::ToggleButton bassToggle { "Bass note" };
 
     using SA = juce::AudioProcessorValueTreeState::SliderAttachment;

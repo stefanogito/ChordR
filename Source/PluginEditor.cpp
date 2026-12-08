@@ -297,6 +297,21 @@ ChordPopEditor::ChordPopEditor (ChordPopProcessor& p)
     };
     addChildComponent (actionButton);
 
+    // Progression generator controls
+    moodButton.setTooltip ("Mood of the next roll: Moody / Deep use minor keys, Uplifting uses major keys");
+    moodButton.onClick = [this] { cycleChoice ("genMood", 4); };
+    spiceButton.setTooltip ("Plain = triads, Warm = 7ths & add9, Lush = 9ths & 11ths");
+    spiceButton.onClick = [this] { cycleChoice ("genSpice", 3); };
+    keyLockButton.setTooltip ("Free: each roll picks a key that suits the mood. Locked: keep your current key");
+    keyLockButton.setColour (TextButton::buttonOnColourId, pop::textDim);
+    keyLockButton.onClick = [this] { cycleChoice ("genKeyLock", 2); };
+    rollButton.setTooltip ("Generate a new progression into the Custom slot");
+    rollButton.setColour (TextButton::buttonOnColourId, pop::pink);
+    rollButton.setToggleState (true, dontSendNotification);
+    rollButton.onClick = [this] { roll(); };
+    for (auto* b : { &moodButton, &spiceButton, &keyLockButton, &rollButton })
+        addChildComponent (*b);
+
     // --- progression pads / custom slots ---
     for (int i = 0; i < chords::maxSteps; ++i)
     {
@@ -367,10 +382,11 @@ ChordPopEditor::ChordPopEditor (ChordPopProcessor& p)
     KnobDef knobs[] = {
         { &keyKnob,    &keyLbl,    "key",       "KEY",       pop::pink },
         { &octaveKnob, &octaveLbl, "octave",    "OCTAVE",    pop::yellow },
-        { &invKnob,    &invLbl,    "inversion", "INVERSION", pop::cyan },
+        { &invKnob,    &invLbl,    "inversion", "VOICING",   pop::cyan },
         { &spreadKnob, &spreadLbl, "spread",    "SPREAD",    Colour (0xffa66bff) },
         { &strumKnob,  &strumLbl,  "strum",     "STRUM",     Colour (0xff7dff6b) },
         { &humanKnob,  &humanLbl,  "humanize",  "HUMANIZE",  Colour (0xffffa14f) },
+        { &grooveKnob, &grooveLbl, "groove",    "GROOVE",    pop::pink },
     };
     for (auto& k : knobs)
     {
@@ -428,6 +444,23 @@ void ChordPopEditor::preview (int offset, int type, int slot)
 }
 
 void ChordPopEditor::stopPreview() { proc.previewOffRequest.store (true); }
+
+void ChordPopEditor::cycleChoice (const String& id, int count)
+{
+    setChoice (id, (getChoice (id) + 1) % count);
+}
+
+void ChordPopEditor::roll()
+{
+    const auto g = chords::generateProgression (getChoice ("genMood"), getChoice ("genSpice"), rollRng);
+    proc.setCustom (g.steps);
+    if (getChoice ("genKeyLock") == 0)
+        setChoice ("key", g.suggestedKey);
+    setChoice ("preset", ChordEngine::customPresetIndex());
+    lastRecipe = String (g.recipe) + "   in " + chords::noteName (getChoice ("key")) + (g.minor ? " minor" : " major");
+    pulse = 1.0f;
+    repaint();
+}
 
 String ChordPopEditor::labChordName() const { return chords::chordName (labRoot, labType); }
 
@@ -513,9 +546,18 @@ void ChordPopEditor::refreshFromParameters()
     nextPreset.setVisible (prog);
     actionButton.setVisible (prog);
     actionButton.setButtonText (custom ? "Clear" : "Copy to Custom");
+    rollButton.setVisible (prog);
+    for (auto* b : { &moodButton, &spiceButton, &keyLockButton })
+        b->setVisible (prog && custom);
+    static const char* moods[]  = { "Moody", "Uplifting", "Deep", "Surprise" };
+    static const char* spices[] = { "Plain", "Warm", "Lush" };
+    moodButton.setButtonText (moods[jlimit (0, 3, getChoice ("genMood"))]);
+    spiceButton.setButtonText (spices[jlimit (0, 2, getChoice ("genSpice"))]);
+    keyLockButton.setButtonText (getChoice ("genKeyLock") ? "Key: lock" : "Key: free");
 
     const auto settings = proc.currentSettings();
     const auto v = ChordEngine::view (settings);
+    const bool minorReading = chords::readsAsMinor (v.steps, v.count);
     for (int i = 0; i < chords::maxSteps; ++i)
     {
         auto& t = pads[i];
@@ -525,11 +567,13 @@ void ChordPopEditor::refreshFromParameters()
         t.acceptsDrops = custom;
         t.style = plusSlot ? Tile::EmptySlotStyle : Tile::PadStyle;
 
-        const String keyHint = mode == ChordEngine::KeysMode
-                                 ? String ("key ") + whiteNames[i % 7] + (i >= 7 ? "'" : "")
-                                 : String ("step ") + String (i + 1);
+        const String keyName = String (whiteNames[i % 7]) + (i >= 7 ? "'" : "");
+        const String keyHint = mode == ChordEngine::KeysMode ? "key " + keyName : String ("step ") + String (i + 1);
+        const String shortHint = mode == ChordEngine::KeysMode ? keyName : String (i + 1);
         t.title    = filled ? String (ChordEngine::slotName (settings, i)) : String();
-        t.subtitle = plusSlot ? String (v.count == 0 ? "drop a chord here" : "drop to add") : keyHint;
+        t.subtitle = plusSlot ? String (v.count == 0 ? "drop a chord here" : "drop to add")
+                   : filled   ? String (chords::romanNumeral (v.steps[i].offset, v.steps[i].type, minorReading)) + "   " + shortHint
+                              : keyHint;
         t.repaint();
     }
 
@@ -552,7 +596,7 @@ void ChordPopEditor::refreshFromParameters()
     if (mode != lastMode || preset != lastPreset || key != lastKey || cv != lastCustomVersion)
     {
         lastMode = mode; lastPreset = preset; lastKey = key; lastCustomVersion = cv;
-        layoutPads();
+        resized();
         repaint();
     }
 }
@@ -594,16 +638,28 @@ void ChordPopEditor::resized()
         auto bar = rightPanel.withHeight (44);
         prevPreset.setBounds (bar.removeFromLeft (44).reduced (3));
         nextPreset.setBounds (bar.removeFromRight (44).reduced (3));
-        actionButton.setBounds (rightPanel.getRight() - 124, rightPanel.getY() + 46, 124, 26);
+        auto row = Rectangle<int> (rightPanel.getX(), rightPanel.getY() + 45, rightPanel.getWidth(), 28);
+        rollButton.setBounds (row.removeFromRight (78));
+        row.removeFromRight (4);
+        if (isCustom())
+        {
+            actionButton.setBounds (row.removeFromRight (62));
+            row.removeFromRight (10);
+            moodButton.setBounds (row.removeFromLeft (100));
+            spiceButton.setBounds (row.removeFromLeft (80));
+            keyLockButton.setBounds (row.removeFromLeft (96));
+        }
+        else
+            actionButton.setBounds (row.removeFromRight (124));
     }
     layoutPads();
 
     area.removeFromTop (14);
     auto knobRow = area.removeFromTop (116);
-    Slider* knobs[] = { &keyKnob, &octaveKnob, &invKnob, &spreadKnob, &strumKnob, &humanKnob };
-    Label*  labels[] = { &keyLbl, &octaveLbl, &invLbl, &spreadLbl, &strumLbl, &humanLbl };
-    const int kw = knobRow.getWidth() / 7;
-    for (int i = 0; i < 6; ++i)
+    Slider* knobs[] = { &keyKnob, &octaveKnob, &invKnob, &spreadKnob, &strumKnob, &humanKnob, &grooveKnob };
+    Label*  labels[] = { &keyLbl, &octaveLbl, &invLbl, &spreadLbl, &strumLbl, &humanLbl, &grooveLbl };
+    const int kw = knobRow.getWidth() / 8;
+    for (int i = 0; i < 7; ++i)
     {
         auto cell = knobRow.removeFromLeft (kw);
         labels[i]->setBounds (cell.removeFromTop (18));
@@ -681,7 +737,7 @@ void ChordPopEditor::timerCallback()
     const int slot = proc.engine.uiSlot.load();
 
     for (int i = 0; i < chords::maxSteps; ++i)
-        pads[i].lit = (i == slot) && (notesLo | notesHi) != 0;
+        pads[i].lit = (i == slot) && ((notesLo | notesHi) != 0 || proc.engine.uiHeld.load());
 
     const int counter = proc.engine.uiChordCounter.load();
     if (counter != lastCounter)
@@ -742,7 +798,7 @@ void ChordPopEditor::paint (Graphics& g)
         g.setColour (accent.withAlpha (0.25f + 0.5f * pulse));
         g.drawRoundedRectangle (r, 18.0f, 2.0f + 3.0f * pulse);
 
-        const bool playing = (notesLo | notesHi) != 0;
+        const bool playing = (notesLo | notesHi) != 0 || proc.engine.uiHeld.load();
         const int root = proc.engine.uiChordRoot.load();
         const String name = (playing && root >= 0)
                               ? String (chords::chordName (root, proc.engine.uiChordType.load()))
@@ -781,9 +837,10 @@ void ChordPopEditor::paint (Graphics& g)
         g.drawText (progName, bar, Justification::centred);
         g.setColour (pop::textDim);
         g.setFont (FontOptions (13.0f, Font::italic));
-        g.drawText (vibe + "  -  in " + chords::noteName (getChoice ("key")),
-                    rightPanel.withY (rightPanel.getY() + 46).withHeight (26).withTrimmedRight (130).toFloat(),
-                    Justification::centredLeft);
+        if (! custom)
+            g.drawFittedText (vibe + "  -  in " + chords::noteName (getChoice ("key")),
+                              rightPanel.withY (rightPanel.getY() + 46).withHeight (26).withTrimmedRight (212),
+                              Justification::centredLeft, 1);
     }
 
     // Chord Lab panel
@@ -800,7 +857,10 @@ void ChordPopEditor::paint (Graphics& g)
         g.drawText ("CHORD LAB", header, Justification::centredLeft);
         g.setFont (FontOptions (12.0f));
         g.setColour (pop::textDim);
-        g.drawText (isCustom() ? "pick a root + type, then drag any chord onto a Custom slot"
+        if (isCustom() && lastRecipe.isNotEmpty())
+            g.setColour (pop::pink.brighter (0.3f));
+        g.drawText (isCustom() ? (lastRecipe.isNotEmpty() ? "rolled  " + lastRecipe
+                                                          : String ("pick a root + type, then drag any chord onto a Custom slot"))
                                : "click to listen  -  switch to Custom (or Copy to Custom) to build your own",
                     header.withTrimmedLeft (90), Justification::centredLeft);
     }

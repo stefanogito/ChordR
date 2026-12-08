@@ -14,6 +14,16 @@ ChordPop is a MIDI plugin (VST3, plus AU on Mac). It turns single notes into ful
 
 You can also **click the pads** with the mouse to audition the chords.
 
+## Roll: generate a progression
+
+The **ROLL** button writes a fresh progression into the Custom slot. It follows common practice for electronic music:
+
+1. **Key and mood.** *Moody* and *Deep* use minor keys (A, D, E or G minor). *Uplifting* uses major keys (C, G, F or A major). *Surprise* picks either. Every roll starts on the tonic (i / I) or the sixth chord (VI / vi). With **Key: lock** the roll keeps your current key; with **Key: free** it picks one that suits the mood.
+2. **Proven progressions.** Moody: i–VI–III–VII, i–VII–VI–VII, i–VI–iv. Uplifting: I–V–vi–IV, vi–IV–I–V. Deep: two-chord i–iv vamps and similar. Some rolls instead use a **bass walk**: the roots are written first, following common chord-to-chord moves, and the chords are built on top. Some rolls swap in a related chord or extend to 8 chords with a turnaround.
+3. **Extensions.** *Plain* gives triads (and the odd sus chord). *Warm* gives 7ths and add9. *Lush* gives 9ths and 11ths. Extensions are always chosen to stay inside the key, so you get i → m9 and VII → 9 or 9sus4, never a clashing maj7.
+
+For the voicing and rhythm side, leave **Voicing** on *Smooth* and pick a **Groove**. Each pad shows its Roman numeral (e.g. `VI`) so you can see the theory. The line in the Chord Lab shows the last roll, e.g. `Moody: i - VI - III - VII in A minor`.
+
 ## Build your own progression (drag & drop)
 
 Choose the **Custom** preset with the `<` `>` arrows. It holds up to 8 chords and is saved with your project.
@@ -48,11 +58,12 @@ The presets also show up as host "programs".
 
 * **Key**: the key of the progression
 * **Octave**: shifts everything from -2 to +2 octaves
-* **Inversion**: 0 to 3. Each step moves the lowest note up an octave, which gives smoother voice leading.
+* **Voicing**: *Root*, *1st / 2nd / 3rd* inversion, or **Smooth** (default). Smooth picks the inversion and octave of each chord so it moves as little as possible from the previous one, so neighbouring chords share nearby notes.
 * **Spread**: *Close* keeps the notes together, *Open* is a drop-2 voicing, and *Wide* gives big airy pads.
 * **Strum**: 0 to 150 ms between the chord notes, for guitar-style rolls
 * **Humanize**: random velocity variation
 * **Bass note**: adds the root one octave below
+* **Groove**: tempo-synced rhythm instead of holding the chord. The options are *Hold*, *Offbeat* (classic house stabs), *3-3-2*, *Syncopated*, *Split Bar* and *2-Step*. Each pattern has its own velocity accents (with Humanize on top). It follows your DAW's tempo and bar position while playing, and runs on its own clock when the transport is stopped.
 
 ## Building
 
@@ -93,7 +104,7 @@ ChordPop loads as an **instrument** with MIDI output and a silent audio output, 
 * **Cubase / Nuendo:** create an instrument track with ChordPop. Create a MIDI track for your synth and set its *input* to "ChordPop – MIDI Out". Arm/monitor that track.
 * **Studio One:** put ChordPop on an instrument track. In the synth track's input selector, pick ChordPop as the source.
 * **Logic Pro (Mac):** use **ChordPop MIDI FX** from the *MIDI FX* slot of any software instrument track.
-* **Ableton Live:** Live doesn't pass MIDI output from VST/AU plugins on to other devices, so ChordPop can't drive a synth there. That's a limitation of Live, not of the plugin. Use Live's built-in *Chord* MIDI effect, or build a Max for Live version.
+* **Ableton Live:** put ChordPop on MIDI track 1 (*MIDI From*: your keyboard, *Monitor*: In). Put your synth on MIDI track 2 and set *MIDI From* to track 1. In the **lower dropdown choose "ChordPop"** instead of "Post FX", and set *Monitor* to In. In Live's browser ChordPop is under *Plug-Ins → VST3 → ChordPop*.
 
 ## Adding factory presets in code
 

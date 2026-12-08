@@ -1,0 +1,60 @@
+{
+  "Name": "ChordPop",
+  "Version": "1.0.0",
+  "Factory Info": {
+    "Vendor": "ChordPop",
+    "URL": "",
+    "E-Mail": "",
+    "Flags": {
+      "Unicode": true,
+      "Classes Discardable": false,
+      "Component Non Discardable": false,
+    },
+  },
+  "Classes": [
+    {
+      "CID": "ABCDEF019182FAEB43706F7043707031",
+      "Category": "Audio Module Class",
+      "Name": "ChordPop",
+      "Vendor": "ChordPop",
+      "Version": "1.0.0",
+      "SDKVersion": "VST 3.7.12",
+      "Sub Categories": [
+        "Instrument",
+        "Tools",
+      ],
+      "Class Flags": 2,
+      "Cardinality": 2147483647,
+      "Snapshots": [
+      ],
+    },
+    {
+      "CID": "ABCDEF011234ABCD43706F7043707031",
+      "Category": "Component Controller Class",
+      "Name": "ChordPop",
+      "Vendor": "ChordPop",
+      "Version": "1.0.0",
+      "SDKVersion": "VST 3.7.12",
+      "Sub Categories": [
+        "Instrument",
+        "Tools",
+      ],
+      "Class Flags": 2,
+      "Cardinality": 2147483647,
+      "Snapshots": [
+      ],
+    },
+    {
+      "CID": "ABCDEF01C0DEF00D43706F7043707031",
+      "Category": "Plugin Compatibility Class",
+      "Name": "ChordPop",
+      "Vendor": "ChordPop",
+      "Version": "1.0.0",
+      "SDKVersion": "VST 3.7.12",
+      "Class Flags": 0,
+      "Cardinality": 2147483647,
+      "Snapshots": [
+      ],
+    },
+  ],
+}
